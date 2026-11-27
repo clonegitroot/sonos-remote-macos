@@ -2,7 +2,7 @@
 
 A native menu bar remote for Sonos rooms and groups on your local network. An active room or group is selected on first connection when one is available.
 
-- Play, pause, skip, mute, adjust group and room levels, and add or remove rooms.
+- Play, pause, skip, mute, adjust group and room levels, and add or remove rooms. You can also remove the room that started the group. Sonos hands coordination to a remaining room, and the app follows the remaining group.
 - **Sync Room Volumes** sets each room to the current group level.
 - Configure global shortcuts for volume, mute, play/pause, and track skipping.
 - The Mac media keys work when macOS chooses Sonos Remote as its Now Playing app.

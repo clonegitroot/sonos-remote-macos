@@ -198,6 +198,7 @@ final class Controller: ObservableObject {
     @Published var showGrouping = false
     @Published var speakerIP = UserDefaults.standard.string(forKey: "speakerIP") ?? ""
     private var selectedManually = false
+    private var followRoomAfterRemoval: String?
 
     var group: PlaybackGroup? { groups.first { $0.id == selection } }
     var playing: Bool { playingIDs.contains(selection) }
@@ -253,12 +254,19 @@ final class Controller: ObservableObject {
         let preferred = current.first { $0.id == remembered }
         let firstPlaying = current.first { active.contains($0.id) }
         let currentSelection = current.first { $0.id == selection }
-        let chosen = (selectedManually ? currentSelection : nil)
+        let remainingGroup = current.first { group in
+            group.rooms.contains { $0.id == followRoomAfterRemoval }
+        }
+        let chosen = remainingGroup ?? (selectedManually ? currentSelection : nil)
             ?? (preferred.flatMap { active.contains($0.id) ? $0 : nil })
             ?? firstPlaying ?? preferred ?? current[0]
         groups = current
         playingIDs = active
         selection = chosen.id
+        if remainingGroup != nil {
+            followRoomAfterRemoval = nil
+            UserDefaults.standard.set(chosen.id, forKey: "selectedGroup")
+        }
         await read()
         let favoriteHosts = [chosen.host] + found.map(\.host).filter { $0 != chosen.host }
         for host in favoriteHosts {
@@ -442,7 +450,17 @@ final class Controller: ObservableObject {
                 let args = Sonos.instance + "<CurrentURI>x-rincon:\(group.id)</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>"
                 _ = try await Sonos.call(room.host, "AVTransport", "SetAVTransportURI", args)
             } else {
-                _ = try await Sonos.call(room.host, "AVTransport", "BecomeCoordinatorOfStandaloneGroup", Sonos.instance)
+                let topology = try await Sonos.rooms(room.host)
+                guard let currentRoom = topology.first(where: { $0.id == room.id }) else {
+                    throw SonosError.response
+                }
+                let remaining = topology.filter {
+                    $0.coordinatorID == currentRoom.coordinatorID && $0.id != room.id
+                }
+                guard let survivor = remaining.first else { return }
+                followRoomAfterRemoval = survivor.id
+                // Sonos delegates coordination when the coordinator leaves via this action.
+                _ = try await Sonos.call(currentRoom.host, "AVTransport", "BecomeCoordinatorOfStandaloneGroup", Sonos.instance)
             }
             try await Task.sleep(for: .milliseconds(450))
         }
@@ -595,7 +613,7 @@ struct Controls: View {
                         }.padding(.vertical, 8)
                         Divider()
                     }
-                    ForEach(group.rooms.filter { $0.id != group.id }) { room in
+                    ForEach(group.grouped ? group.rooms : []) { room in
                         HStack {
                             Text(room.name)
                             Spacer()
